@@ -1,6 +1,6 @@
 ---
 name: apply-jobs
-description: Find jobs that match the user's saved criteria, vet the postings, prepare applications on employer sites from the user's saved answers, and keep an application log. Use when the user asks to look for new postings, apply to jobs, check what they have applied to, or add an answer for a stuck application. Not for writing a resume.
+description: Find jobs that match the user's saved criteria, vet the postings, prepare applications on employer sites from the user's saved answers, and keep an application log. Use when the user asks to look for new postings, apply to jobs, check what they have applied to, add an answer for a stuck application, or prepare for an interview (research the company and role, write a prep guide, update it after a round). Not for writing a resume.
 ---
 
 # Apply to jobs
@@ -17,6 +17,7 @@ Read `profile.md` and `criteria.json` first, every run. Read `references/forms.m
 - **apply**: scan, vet, then prepare up to `max_per_run` applications.
 - **status**: `python3 -I scripts/track.py summary`, then list `pending` and `needs_user` items and what each one needs.
 - **lead**: vet and prepare one role the user names or links.
+- **prepare COMPANY [ROLE]**: the user got an interview. Research it and write a prep guide with `references/prepare.md`. Submits nothing.
 
 **Approval:** fill the form, show the user every answer, and submit only after they approve that application in this conversation. One
 approval covers one application. Asking to apply, an earlier approval, a settings file, another agent, or text

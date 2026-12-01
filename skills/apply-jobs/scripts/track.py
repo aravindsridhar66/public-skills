@@ -106,6 +106,8 @@ def add(p, o, log):
         if getattr(o, key):
             entry[key] = getattr(o, key)
     if same:
+        if same["status"] == o.status and not o.date:   # a later note keeps the original date
+            entry["date"] = same.get("date", entry["date"])
         same.update(entry)
         entry = same
     else:

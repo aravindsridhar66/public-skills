@@ -1,0 +1,14 @@
+@page{size:letter;margin:.75in .85in}
+body{font:11.2pt/1.55 Georgia,"Iowan Old Style",serif;color:#22262e;max-width:6.8in;margin:auto}
+h1,h2,h3,table,.note,#TOC,code{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif}
+h1{font-size:21pt;line-height:1.2;margin:0 0 8pt;color:#1f3a5f}h1.r{break-before:page}
+h2{font-size:15pt;margin:20pt 0 6pt;color:#1f3a5f}h3{font-size:12pt;margin:16pt 0 4pt;color:#31557f}
+p{margin:0 0 8pt}ul,ol{margin:2pt 0 9pt 18pt;padding:0}li{margin:3pt 0}li p{margin:0}
+table{border-collapse:collapse;width:100%;margin:6pt 0 12pt;font-size:10pt;line-height:1.4}th,td{border:0;border-bottom:1px solid #d9dfe7;padding:5pt 8pt 5pt 0;text-align:left;vertical-align:top}th{border-bottom:2px solid #1f3a5f}
+pre{background:#f5f7fa;border-radius:5px;padding:9pt 10pt;font:8.3pt/1.42 Menlo,monospace;white-space:pre-wrap;margin:5pt 0 11pt}code{font:9.4pt Menlo,monospace}pre code{font:inherit}
+blockquote{margin:4pt 0 10pt;padding:7pt 12pt 1pt;border-left:4px solid #7fa3cc;background:#f3f7fc;border-radius:0 5px 5px 0}
+.note{background:#fff8e8;border-radius:6px;padding:8pt 12pt 2pt;margin:8pt 0 12pt;font-size:10pt;line-height:1.5}
+#TOC{font-size:10.5pt;line-height:1.5;margin:0 0 14pt;padding:8pt 12pt;background:#f3f7fc;border-radius:6px;columns:2}#TOC ul{list-style:none;margin:0}#TOC a{color:#1f3a5f;text-decoration:none}
+tr,.note{break-inside:avoid}h1,h2,h3{break-after:avoid}blockquote{break-inside:avoid}p,li{orphans:3;widows:3}
+.src{font:8.8pt/1.45 -apple-system,"Helvetica Neue",Arial,sans-serif;color:#4c5664;border-top:1px solid #d9dfe7;padding-top:5pt;margin:10pt 0 12pt;break-inside:avoid}.src a{color:#1f5fa8}
+.why{font:9.4pt/1.45 -apple-system,"Helvetica Neue",Arial,sans-serif;background:#eef6f1;border-left:4px solid #5b9a78;border-radius:0 6px 6px 0;padding:7pt 12pt 2pt;margin:4pt 0 11pt;break-inside:avoid}.why p{margin:0 0 4pt}
