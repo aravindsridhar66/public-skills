@@ -109,9 +109,14 @@ def fetch(kind, slug):
     return None
 
 
+# a regex rather than clean(), because this runs on every posting; shown fields still go through clean()
+HIDDEN = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\xad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f"
+                    "\\ud800-\\uf8ff\\ufeff\\ufff9-\\ufffb\\U000e0000-\\U0010ffff]")
+
+
 def text_of(value):
     plain = html.unescape(html.unescape(str(value or "")[:MAX_TEXT]))
-    return clean(re.sub(r"<[^<>]{0,2000}>", " ", plain), MAX_TEXT)
+    return HIDDEN.sub("", re.sub(r"\s+", " ", re.sub(r"<[^<>]{0,2000}>", " ", plain))).strip()
 
 
 def when(value):

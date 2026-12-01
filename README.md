@@ -32,6 +32,9 @@ Ask for "new postings", "apply to jobs" or "application status", or paste an emp
 python3 -I skills/apply-jobs/scripts/scan.py
 python3 -I skills/apply-jobs/scripts/track.py summary
 ```
+Got an interview? Ask to "prepare for COMPANY". The agent researches it and writes a practice guide with sources and tested code, kept in your
+private folder. Building HTML needs [pandoc](https://pandoc.org), and PDF a Chromium browser. Follow each employer's rules on AI help.
+
 Applying needs a browser tool; see [browser tools](skills/apply-jobs/references/browser.md).
 
 ### What it covers

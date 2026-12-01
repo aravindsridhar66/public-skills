@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "skills/apply-jobs"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SKILL / "scripts"))
+import build_prep
 import scan
 
 
@@ -116,6 +118,11 @@ class Data(unittest.TestCase):
         out = self.add("Dev\nFAKE | submitted", "skipped", "--note", "a\x1b[2Jb").stdout
         self.assertEqual(out.count("\n"), 1)
         self.assertNotIn("\x1b", out)
+
+    def test_a_later_note_keeps_the_original_date(self):
+        run("init.py", data=self.dir)
+        self.add("Dev", "submitted", "--date", "2026-01-02")
+        self.assertIn("2026-01-02", self.add("Dev", "submitted", "--note", "interview booked").stdout)
 
     def test_concurrent_adds_keep_every_entry(self):
         run("init.py", data=self.dir)
@@ -262,6 +269,47 @@ class Scan(unittest.TestCase):
                 os.environ.pop("JOB_SEARCH_DIR") if env is None else os.environ.__setitem__("JOB_SEARCH_DIR", env)
 
 
+class Prep(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name).resolve()
+        self.code = self.dir / "prep" / "code"
+        self.code.mkdir(parents=True)
+
+    def test_code_comes_only_from_the_code_folder(self):
+        (self.code / "a.py").write_text("x = 1\n")
+        (self.dir / "secret.txt").write_text("secret")
+        self.assertIn("x = 1", build_prep.expand("{{a.py:python}}", self.code))
+        for bad in ("../../secret.txt", "missing.py"):
+            with self.assertRaises(SystemExit, msg=bad):
+                build_prep.expand("{{%s:text}}" % bad, self.code)
+
+    def test_code_cannot_end_its_own_block(self):
+        (self.code / "a.md").write_text("```\n<script>\n```")
+        self.assertTrue(build_prep.expand("{{a.md:text}}", self.code).startswith("````text"))
+
+    def test_bad_names_are_refused(self):
+        for bad in ("../x", "a/b", "", "-x", "a.md"):
+            self.assertNotEqual(run("build_prep.py", bad, data=self.dir).returncode, 0, bad)
+
+    @unittest.skipUnless(shutil.which("pandoc"), "pandoc not installed")
+    def test_hostile_guides_load_and_run_nothing(self):
+        (self.dir / "secret.txt").write_text("TOPSECRET")
+        (self.dir / "prep" / "acme.md").write_text(
+            "# Acme\n\n<script>alert(1)</script>\n\n![x](https://evil.example/p.png)\n\n![y](../secret.txt)\n\n"
+            "[z](javascript:alert(2)) [w](file:///etc/passwd) [ok](https://example.com)\n\n`<iframe src=x>`{=html}\n\n::: src\nfrom somewhere\n:::\n")
+        with mock.patch.object(build_prep, "BROWSERS", []), mock.patch.object(sys, "argv", ["build_prep.py", "acme"]), \
+                mock.patch.dict(os.environ, {"JOB_SEARCH_DIR": str(self.dir)}), contextlib.redirect_stdout(io.StringIO()) as out:
+            build_prep.main()
+        page = (self.dir / "prep" / "acme.html").read_text()
+        self.assertIn("1 source blocks", out.getvalue())
+        self.assertIn('href="https://example.com"', page)
+        self.assertIn("default-src 'none'", page)
+        for bad in ("<script", "<img", "<iframe", "TOPSECRET", "javascript:", "file:"):
+            self.assertNotIn(bad, page)
+
+
 class Repo(unittest.TestCase):
     PATTERNS = {
         "email": r"[\w.+-]+@[\w-]+\.[a-z]{2,}",
@@ -302,7 +350,9 @@ class Repo(unittest.TestCase):
     def test_no_bypass_tools(self):
         for p in self.files():
             if p.suffix == ".py" and p.name != "test_apply_jobs.py":
-                self.assertNotRegex(p.read_text(), r"(?i)linkedin\.com|rippling|captcha|stealth|selenium|subprocess|os\.system|\beval\(|\bexec\(", p.name)
+                self.assertNotRegex(p.read_text(), r"(?i)linkedin\.com|rippling|captcha|stealth|selenium|os\.system|shell=True|\beval\(|\bexec\(", p.name)
+                if p.name != "build_prep.py":      # the only script that runs another program
+                    self.assertNotIn("subprocess", p.read_text(), p.name)
 
     def test_license_and_disclaimer(self):
         self.assertIn("MIT License", (ROOT / "LICENSE").read_text())
