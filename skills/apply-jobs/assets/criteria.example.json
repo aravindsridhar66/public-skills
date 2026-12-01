@@ -1,0 +1,25 @@
+{
+ "base_floor": 100,
+ "years_experience": 5,
+ "title_include": "software engineer|software developer",
+ "title_exclude": "manager|director|intern\\b|new grad",
+ "remote_only": true,
+ "full_time_only": true,
+ "allow_unknown_pay": true,
+ "location_ok": "united states|\\bUSA?\\b|north america|anywhere",
+ "location_exclude": "canada|europe|\\buk\\b|india\\b|latam|apac",
+ "location_must_match": false,
+ "pay_region_hint": "",
+ "pay_region_first": "",
+ "keywords": ["Python", "TypeScript", "PostgreSQL"],
+ "flags": {
+  "travel mentioned": "\\b(offsite|onsite|travel)",
+  "AI-tool restriction: read it": "not (use|using) AI|use of AI tools",
+  "arbitration mentioned": "arbitrat",
+  "security clearance": "clearance required|active clearance"
+ },
+ "fresh_hours": 72,
+ "max_applicants": 100,
+ "reposts_count_as_fresh": false,
+ "max_per_run": 5
+}

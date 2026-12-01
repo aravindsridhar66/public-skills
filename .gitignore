@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+profile.md
+criteria.json
+applications.json
+applications.lock
+state.json
+.env*
+*.pem
+.playwright-mcp/
+*.png
+.job-search/
+*.pdf
+*.docx
