@@ -69,6 +69,9 @@ Read the whole form first. If it has a stop item, do not start it.
 
 Essays use only facts from the resume and `profile.md`, within its guardrails: specific, first person, true. Invent no experience, feeling, number
 or quote. Disclose AI preparation truthfully if asked. Never claim the user wrote or did something they did not.
+Cover letters: write one when the form requires it or offers an optional cover letter field. Keep it to 150-200 words, under the same rules
+as essays, aimed at what the posting asks for. Save it as `cover-letters/COMPANY-ROLE.txt` inside `JOB_SEARCH_DIR` (never in a repo), attach that
+file, and name it in the log note.
 
 Before submitting:
 1. Check each filled field, especially Yes/No, demographic and dropdown values.
