@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Application log.
-  track.py check COMPANY | list [--status S] | summary
+  track.py check COMPANY | list [--status S] | summary | trend [--days N]
+  track.py prior COMPANY [COMPANY ...] [--note N]   companies applied to before this log, so scans skip them
   track.py add --company C --role R --status pending|submitted|needs_user|skipped
                [--slugs a,b] [--pay P] [--url U] [--note N] [--scope company|role] [--distinct] [--approved]
 A company-scope entry hides the whole company from scans; role scope hides one role.
@@ -115,12 +116,61 @@ def add(p, o, log):
     return entry
 
 
+def prior(log, companies, note):
+    """Log companies the user applied to before this log. Never touches an existing entry."""
+    for company in companies:
+        company = company.strip()
+        if not company:
+            continue
+        found = matches(log, [company])
+        if found:
+            print("already logged: ", end="")
+            show(found[0])
+            continue
+        entry = {"company": company, "role": "(applied before this log)", "status": "skipped", "date": str(dt.date.today()),
+                 "scope": "company", "note": note or "applied before this log (user)"}
+        log.append(entry)
+        show(entry)
+
+
+def trend(log, days, root):
+    """Applications per day, then the last scan's funnel: enough to explain a slow week."""
+    today = dt.date.today()
+    print(f"{'date':<11}" + "".join(f"{s:>11}" for s in STATUSES))
+    for n in range(days - 1, -1, -1):
+        day = str(today - dt.timedelta(days=n))
+        counts = [sum(e.get("date") == day and e["status"] == s for e in log) for s in STATUSES]
+        print(f"{day:<11}" + "".join(f"{x:>11}" for x in counts))
+    recent = [e for e in log if e.get("date", "") >= str(today - dt.timedelta(days=days - 1))]
+    print(f"last {days} days: {sum(e['status'] == 'submitted' for e in recent)} submitted, "
+          f"{sum(e['status'] == 'skipped' for e in recent)} skipped; all time: {sum(e['status'] == 'submitted' for e in log)} submitted")
+    path = root / "last_scan.json"
+    if not path.exists():
+        print("no scan recorded yet")
+        return
+    scan = read_json(path, dict)
+    dropped = scan.get("dropped") or {}
+    try:
+        when = dt.datetime.fromisoformat(scan.get("time") or "").astimezone().strftime("%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        when = "?"
+    print(f"last scan {when}: {scan.get('postings', 0)} postings on {scan.get('reached', 0)}/{scan.get('boards', 0)} boards, "
+          f"{scan.get('matches', 0)} matches, {scan.get('errors', 0)} errors")
+    if dropped:
+        print("  dropped: " + ", ".join(f"{n} {clean(r, 40)}" for r, n in sorted(dropped.items(), key=lambda x: -x[1])))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check").add_argument("company")
     sub.add_parser("list").add_argument("--status", choices=STATUSES)
     sub.add_parser("summary")
+    t = sub.add_parser("trend")
+    t.add_argument("--days", type=int, default=14)
+    pr = sub.add_parser("prior")
+    pr.add_argument("companies", nargs="+")
+    pr.add_argument("--note", default="")
     a = sub.add_parser("add")
     a.add_argument("--company", required=True)
     a.add_argument("--role", required=True)
@@ -133,7 +183,7 @@ def main():
     o = p.parse_args()
 
     path = data_dir() / "applications.json"
-    if o.cmd == "add":
+    if o.cmd in ("add", "prior"):
         read_json(path, list)                       # fail before making a lock file
         held = lock(path.with_suffix(".lock"))      # noqa: F841
     log = read_json(path, list)
@@ -152,6 +202,11 @@ def main():
                 show(e)
     elif o.cmd == "summary":
         print(json.dumps({s: sum(e["status"] == s for e in log) for s in STATUSES}))
+    elif o.cmd == "trend":
+        trend(log, max(1, min(o.days, 90)), path.parent)
+    elif o.cmd == "prior":
+        prior(log, o.companies, o.note)
+        save(path, log)
     else:
         entry = add(p, o, log)
         save(path, log)

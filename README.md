@@ -30,10 +30,12 @@ Fill in your own role, pay, location and answers using [the setup guide](skills/
 Ask for "new postings", "apply to jobs" or "application status", or paste an employer's job link. Without an agent:
 ```sh
 python3 -I skills/apply-jobs/scripts/scan.py
-python3 -I skills/apply-jobs/scripts/track.py summary
+python3 -I skills/apply-jobs/scripts/vet.py "JOB_URL"        # one posting against your criteria
+python3 -I skills/apply-jobs/scripts/track.py trend            # applications per day, and why the last scan left roles out
 ```
-Got an interview? Ask to "prepare for COMPANY". The agent researches it and writes a practice guide with sources and tested code, kept in your
-private folder. Building HTML needs [pandoc](https://pandoc.org), and PDF a Chromium browser. Follow each employer's rules on AI help.
+Got an interview? Ask to "prepare for COMPANY". The agent researches it and writes a practice guide, kept in your private folder: a page per round,
+answers in your own true stories, who you're meeting, tested code, diagrams, a checklist of every requirement in the posting, and a source or
+"my guess" label on every claim. `check_prep.py` catches unsourced sections, ASCII diagrams, your pay floor and phrases you asked it to avoid. Building HTML needs [pandoc](https://pandoc.org), and PDF a Chromium browser. Follow each employer's rules on AI help.
 
 Applying needs a browser tool; see [browser tools](skills/apply-jobs/references/browser.md).
 

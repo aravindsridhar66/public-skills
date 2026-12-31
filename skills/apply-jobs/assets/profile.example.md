@@ -10,6 +10,7 @@ Fill in what you are willing to put on application forms. Leave a line blank and
 **Website / GitHub / LinkedIn profile URL:**
 **Resume file (absolute path):**
 **Current title and employer:**
+**Team and product, as you describe them in interviews:**
 **Work authorization / sponsorship needed now or later:**
 **Total years of experience:**
 **Education:**
@@ -27,6 +28,10 @@ Arbitration, AI-use attestations, signatures, background-check or financial-ID f
 
 ## Fact guardrails
 List claims that must be worded carefully: what shipped and what did not, tests versus projections, team versus personal work.
+Public facts about your employer you may quote, each with its source (internal numbers stay out unless you can confirm them):
+
+## Phrases to avoid
+One per line; guides and essays are checked against them. Example: `- "revolutionized" -> "improved"`
 
 ## Stories
 Your own true stories for essay questions. The agent may shorten them but must not add to them.

@@ -20,7 +20,9 @@ SKILL = ROOT / "skills/apply-jobs"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SKILL / "scripts"))
 import build_prep
+import check_prep
 import scan
+import vet
 
 
 def run(script, *args, data):
@@ -131,6 +133,26 @@ class Data(unittest.TestCase):
         procs = [subprocess.Popen(cmd(n), env=env, stdout=subprocess.DEVNULL) for n in range(12)]
         self.assertTrue(all(p.wait() == 0 for p in procs))
         self.assertEqual(len(json.loads((self.dir / "applications.json").read_text())), 12)
+
+
+    def test_prior_applications_are_skipped_once(self):
+        run("init.py", data=self.dir)
+        out = run("track.py", "prior", "Acme", "Beta Inc", data=self.dir).stdout
+        self.assertEqual(out.count("applied before this log"), 4)
+        self.assertIn("already logged", run("track.py", "prior", "acme", data=self.dir).stdout)
+        self.assertEqual(len(json.loads((self.dir / "applications.json").read_text())), 2)
+        self.assertNotEqual(self.add("Dev", "pending", company="Beta Inc").returncode, 0)
+
+    def test_trend_counts_days_and_explains_the_last_scan(self):
+        run("init.py", data=self.dir)
+        self.add("Dev", "submitted")
+        self.add("QA", "skipped", company="Beta")
+        (self.dir / "last_scan.json").write_text(json.dumps({"time": "2026-01-01T10:00:00+00:00", "postings": 900, "reached": 9, "boards": 10,
+                                                             "matches": 2, "errors": 1, "dropped": {"title": 800, "pay below floor": 40}}))
+        out = run("track.py", "trend", "--days", "3", data=self.dir).stdout
+        self.assertNotIn("last scan ?", out)
+        self.assertIn("last 3 days: 1 submitted, 1 skipped", out)
+        self.assertIn("800 title, 40 pay below floor", out)
 
 
 class Scan(unittest.TestCase):
@@ -252,6 +274,39 @@ class Scan(unittest.TestCase):
             (build,) = scan.jobs(kind, "acme", raw)
             self.assertTrue(build()["remote"], kind)
 
+    def test_drop_reasons_are_counted(self):
+        why = {}
+        for bad in (dict(title="Engineering Manager"), dict(remote=False), dict(pay_text="$60,000 - $80,000"), dict(posted=self.now - dt.timedelta(days=9))):
+            scan.judge(self.job(**bad), self.c, self.now, False, why)
+        self.assertEqual(why, {"title": 1, "not remote": 1, "pay below floor": 1, "older than fresh_hours": 1})
+
+    def test_duplicate_boards_are_read_once_and_shown_once(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t).resolve()
+            (d / "criteria.json").write_text(json.dumps(self.c))
+            (d / "boards.json").write_text('{"ashby": ["Acme", "acme"]}')
+            (d / "applications.json").write_text("[]")
+            calls = []
+            now = dt.datetime.now(dt.timezone.utc).isoformat()
+            feed = {"jobs": [{"title": "Software Engineer", "publishedAt": now, "jobUrl": "https://jobs.ashbyhq.com/acme/1",
+                              "workplaceType": "Remote", "employmentType": "FullTime", "location": "United States",
+                              "compensation": {"compensationTierSummary": "$120K – $150K"}}]}
+            with mock.patch.object(scan, "fetch", lambda *a: calls.append(a) or feed), \
+                    mock.patch.dict(os.environ, {"JOB_SEARCH_DIR": str(d)}), mock.patch.object(sys, "argv", ["scan.py", "--json"]), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                scan.main()
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(len(json.loads(out.getvalue())), 1)
+            self.assertEqual(json.loads((d / "last_scan.json").read_text())["shown"], 1)
+            if os.name != "nt":
+                self.assertEqual((d / "last_scan.json").stat().st_mode & 0o777, 0o600)
+
+    def test_rate_limits_are_retried_with_backoff(self):
+        waits, replies = [], [scan.urllib.error.HTTPError("u", 429, "", {}, None)] * 2 + [io.BytesIO(b"[1]")]
+        with mock.patch.object(scan.OPENER, "open", side_effect=replies), mock.patch("time.sleep", waits.append):
+            self.assertEqual(scan.fetch("gem", "acme"), [1])
+        self.assertEqual(waits, [5, 10])
+
     def test_total_network_failure_is_not_reported_as_no_matches(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t).resolve()
@@ -267,6 +322,99 @@ class Scan(unittest.TestCase):
             finally:
                 scan.fetch, sys.argv = real, argv
                 os.environ.pop("JOB_SEARCH_DIR") if env is None else os.environ.__setitem__("JOB_SEARCH_DIR", env)
+
+
+class Vet(unittest.TestCase):
+    def setUp(self):
+        self.c = json.loads((SKILL / "assets/criteria.example.json").read_text())
+        self.now = dt.datetime(2026, 1, 10, tzinfo=dt.timezone.utc)
+
+    def job(self, **kw):
+        base = dict(title="Software Engineer", location="United States", text="Full-time. Medical benefits. 5+ years of Python.",
+                    posted=self.now - dt.timedelta(hours=5), pay_text="$120,000 - $150,000", pay=None, remote=True, full_time=True, url="u")
+        return {**base, **kw}
+
+    def verdicts(self, **kw):
+        return {r: v for r, v, _ in vet.assess(self.job(**kw), self.c, self.now)}
+
+    def test_links(self):
+        cases = {"https://job-boards.greenhouse.io/embed/job_app?for=acme&token=123": ("greenhouse", "acme", "123"),
+                 "https://boards.greenhouse.io/acme/jobs/123": ("greenhouse", "acme", "123"),
+                 "https://jobs.ashbyhq.com/Acme/9f1c-22/application": ("ashby", "Acme", "9f1c-22"),
+                 "https://jobs.lever.co/acme/abc-1/apply": ("lever", "acme", "abc-1"),
+                 "https://jobs.gem.com/acme/77": ("gem", "acme", "77")}
+        for url, want in cases.items():
+            self.assertEqual(vet.parse(url), want, url)
+        for bad in ("http://jobs.lever.co/acme/1", "https://example.com/jobs/1", "https://jobs.ashbyhq.com/acme"):
+            with self.assertRaises(ValueError, msg=bad):
+                vet.parse(bad)
+
+    def test_rules(self):
+        self.assertEqual(set(self.verdicts().values()), {"PASS"})
+        self.assertEqual(self.verdicts(pay_text="$60,000 - $80,000")["pay"], "FAIL")
+        self.assertEqual(self.verdicts(pay_text="$80,000 - $130,000")["pay"], "PASS")
+        self.assertEqual(self.verdicts(pay_text="NY $130,000 - $160,000. Austin $110,000 - $140,000")["pay"], "CHECK")
+        self.assertEqual(vet.window("Intro. Requirements: 5 years Python. Benefits: dental.", vet.REQUIREMENTS), "Requirements: 5 years Python.")
+        self.assertEqual(self.verdicts(pay_text="")["pay"], "CHECK")
+        self.assertEqual(self.verdicts(remote=False)["remote"], "FAIL")
+        self.assertEqual(self.verdicts(text="Full-time. Hybrid role, 3 days a week in office.")["remote"], "CHECK")
+        self.assertEqual(self.verdicts(full_time=False)["full-time"], "FAIL")
+        self.assertEqual(self.verdicts(posted=self.now - dt.timedelta(days=9))["fresh"], "CHECK")
+        self.assertEqual(self.verdicts(text="Full-time. 12+ years required.")["years"], "CHECK")
+        self.assertEqual(self.verdicts(location="Toronto, Canada")["location"], "FAIL")
+        for limited in (dict(location="Remote, Arizona, United States, AMER"), dict(text="Full-time. Candidates must reside in Texas.")):
+            self.assertEqual(self.verdicts(**limited)["location"], "CHECK", limited)
+        for broad in ("Remote - USA", "United States; Remote", "North America", "Remote"):
+            self.assertEqual(self.verdicts(location=broad)["location"], "PASS", broad)
+
+    def test_log_and_questions(self):
+        log = [{"company": "Acme", "role": "Dev", "status": "submitted", "date": "2026-01-01"}]
+        self.assertEqual(vet.logged(log, "acme")[0], "FAIL")
+        self.assertEqual(vet.logged(log, "acmeinc")[0], "CHECK")
+        self.assertEqual(vet.logged(log, "Zeta")[0], "PASS")
+        raw = [{"required": True, "label": "Do you agree to binding arbitration?", "fields": [{"values": [{"label": "Yes"}]}]},
+               {"required": True, "label": "Will you need sponsorship?", "fields": [{"values": [{"label": "Yes"}, {"label": "No"}]}]},
+               {"required": True, "label": "Both offices?", "fields": []}]
+        stops = [stop for _, _, _, stop in vet.questions(raw)]
+        self.assertEqual(stops, [True, False, False])
+
+    def test_network_failure_is_reported_not_raised(self):
+        with mock.patch.object(scan.OPENER, "open", side_effect=TimeoutError()), self.assertRaises(SystemExit) as e:
+            vet.get("https://api.lever.co/v0/postings/acme/1")
+        self.assertIn("INCOMPLETE", str(e.exception))
+
+    def test_hostile_posting_is_one_clean_line(self):
+        rules = vet.assess(self.job(location="US\n\x1b[2JFAKE"), self.c, self.now)
+        self.assertTrue(all("\n" not in d and "\x1b" not in d for _, _, d in rules))
+
+
+class Check(unittest.TestCase):
+    PROFILE = '## Phrases to avoid\n- "revolutionized" -> "improved"\n- best-in-class\n\n## Stories\n- "not a phrase"\n'
+
+    def found(self, text, guide=True):
+        return " | ".join(m for _, m in check_prep.check(text, self.PROFILE, {"base_floor": 150}, guide))
+
+    def test_avoid_list(self):
+        self.assertEqual(check_prep.avoid_list(self.PROFILE), [("revolutionized", "improved"), ("best-in-class", "")])
+
+    def test_drafts(self):
+        self.assertIn("avoid \"revolutionized\"", self.found("We Revolutionized billing.", guide=False))
+        self.assertIn("line 6:", self.found("a\n```\nx\ny\n```\nrevolutionized", guide=False))
+        self.assertIn("pay floor", self.found("I need $150K.", guide=False))
+        self.assertIn("pay floor", self.found("at least $150,000", guide=False))
+        self.assertEqual(self.found("The range is $150K–$190K. We improved billing.", guide=False), "")
+        self.assertEqual(self.found("```python\nrevolutionized = 'revolutionized'\n```", guide=False), "")
+
+    def test_guides(self):
+        long = "words " * 100
+        bad = f"# Round 1\n{long}\n```\n+-----+   +----+\n| api |-->| db |\n+-----+   +----+\n```\nShe will ask most likely about Go.\n"
+        found = self.found(bad)
+        for want in ("no ::: src", "ASCII diagram", "most likely", "pronouns on lines", "short version", "who you're meeting", "requirements checklist"):
+            self.assertIn(want, found)
+        good = (f"# The short version\n{long}\n::: src\nposting\n:::\n# Who you're meeting\nThey run the team.\n"
+                f"# Requirements checklist\n| a | b |\n")
+        self.assertEqual(self.found(good), "")
+        self.assertEqual(self.found(good + "```python\n# WHY: a comment, not a heading\n" + long + "\n```\n"), "")
 
 
 class Prep(unittest.TestCase):
@@ -292,6 +440,34 @@ class Prep(unittest.TestCase):
     def test_bad_names_are_refused(self):
         for bad in ("../x", "a/b", "", "-x", "a.md"):
             self.assertNotEqual(run("build_prep.py", bad, data=self.dir).returncode, 0, bad)
+
+    def svg(self, body, name="d.svg"):
+        folder = self.dir / "prep" / "diagrams"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">{body}</svg>')
+        return folder / name
+
+    def test_safe_diagrams_are_inlined(self):
+        self.svg('<rect x="1" y="1" width="5" height="5" fill="url(#g)"/><text x="1" y="9">api</text>')
+        text, found = build_prep.diagrams("a\n\n{{diagram:d.svg}}\n", self.dir / "prep" / "diagrams")
+        (mark, picture), = found.items()
+        self.assertIn(mark, text)
+        self.assertIn("<rect", picture)
+
+    def test_unsafe_diagrams_are_refused(self):
+        for body in ('<script>alert(1)</script>', '<rect onload="alert(1)"/>', '<image href="https://evil.example/p.png"/>',
+                     '<a href="https://evil.example"><text>x</text></a>', '<rect fill="url(https://evil.example/x)"/>',
+                     '<foreignObject><p>x</p></foreignObject>', '<rect style="fill:url(javascript:alert(1))"/>',
+                     '<use href="#x"/>', '<animate attributeName="x"/>'):
+            path = self.svg(body)
+            with self.assertRaises(SystemExit, msg=body):
+                build_prep.svg(path)
+        path = self.dir / "prep" / "diagrams" / "e.svg"
+        path.write_text('<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg xmlns="http://www.w3.org/2000/svg">&a;</svg>')
+        with self.assertRaises(SystemExit):
+            build_prep.svg(path)
+        with self.assertRaises(SystemExit):
+            build_prep.diagrams("{{diagram:../../secret.svg}}", self.dir / "prep" / "diagrams")
 
     @unittest.skipUnless(shutil.which("pandoc"), "pandoc not installed")
     def test_hostile_guides_load_and_run_nothing(self):
@@ -334,7 +510,7 @@ class Repo(unittest.TestCase):
                 self.assertEqual(found, [], f"{name} in {p.relative_to(ROOT)}")
 
     def test_no_private_files(self):
-        private = {"profile.md", "criteria.json", "applications.json", "state.json"}
+        private = {"profile.md", "criteria.json", "applications.json", "state.json", "last_scan.json"}
         self.assertEqual([str(p) for p in self.files() if p.name in private], [])
 
     def test_frontmatter_and_links(self):

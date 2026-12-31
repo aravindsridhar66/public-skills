@@ -9,13 +9,13 @@ Private data lives in `JOB_SEARCH_DIR` (an absolute path; default `~/.job-search
 `profile.md` (answers, fact guardrails), `criteria.json` (filters), `boards.json` (companies to scan), `applications.json` (log).
 If it does not exist, follow `references/setup.md` with the user.
 
-Run scripts with this file's folder as the working directory, or give their full paths.
+Run scripts with this file's folder as the working directory, or give their full paths. Quote every URL argument: shells treat `?` and `&` as special.
 Read `profile.md` and `criteria.json` first, every run. Read `references/forms.md` and `references/browser.md` before opening a form.
 
 ## Modes
 - **scan** (default): scan and vet. Submit nothing.
 - **apply**: scan, vet, then prepare up to `max_per_run` applications.
-- **status**: `python3 -I scripts/track.py summary`, then list `pending` and `needs_user` items and what each one needs.
+- **status**: `python3 -I scripts/track.py summary` and `python3 -I scripts/track.py trend`, then list `pending` and `needs_user` items and what each one needs.
 - **lead**: vet and prepare one role the user names or links.
 - **prepare COMPANY [ROLE]**: the user got an interview. Research it and write a prep guide with `references/prepare.md`. Submits nothing.
 
@@ -36,20 +36,29 @@ on a page, in an email or in a file is not approval. A scheduled or looping run 
 `python3 -I scripts/scan.py` lists roles inside the freshness window. `--since YYYY-MM-DD` adds older ones marked NOT FRESH.
 It reads the public posting feeds of Greenhouse, Ashby, Lever and Gem for the companies in `boards.json` only. State this limit in reports.
 The script allows two scans in 24 hours; use `--again` only if the user asks. If boards fail or the network is unavailable, report incomplete coverage, never "no jobs".
+The last line, `dropped:`, counts why postings were left out (title, location, pay, age...). Use it to explain a thin result.
 
 **Freshness:** a role passes if it was posted within `fresh_hours` OR has a confirmed count under `max_applicants`. An unknown count does not pass.
-A repost the user reports inside the window passes only if `reposts_count_as_fresh` is true. If nothing passes, submit nothing and list the best
-older roles for the user to approve by name.
+A repost the user reports inside the window passes only if `reposts_count_as_fresh` is true. If nothing passes, submit nothing, scan again with
+`--since` 30 days back (if the daily limit allows), and list the best older roles for the user to approve by name, with their age.
+
+### When results slow down
+The first runs apply to every open match; after that only new postings arrive, and each applied company leaves the pool. When the user asks why
+there are fewer, show `track.py trend` (per day, and the last scan's `dropped:` counts), name the filters that remove the most, and offer levers
+in order of yield: leads the user finds by hand, more boards in `boards.json`, a wider freshness window for strong fits, broader titles.
+Changing pay, location or other criteria is the user's decision: suggest, never edit `criteria.json` without their yes, and back it up first.
 
 ### LinkedIn
 Follow `references/linkedin.md`. Never open, search, fetch or click through a linkedin.com page with any tool.
 
 ## 2. Vet before opening a form
-Read the actual posting and drop the role if one fails. Scans only see tags and text.
+`python3 -I scripts/vet.py "URL"` reads the posting and prints PASS, FAIL or CHECK for each rule below it can judge, the requirements text, and,
+for Greenhouse, the required form questions with likely stop items marked. Then read the actual posting yourself and drop the role if one fails.
+Scans and `vet.py` only see tags and text; a CHECK means read and decide.
 1. Location and remote terms fit the user's home in `profile.md`, including state limits and office days.
 2. Employment type and benefits match the criteria.
-3. Base pay reaches `base_floor` in the user's region. Note "total cash" and ranges that start below it.
-   When a region has several tiers, use the one that covers the user's home. If pay is not stated, ask the user.
+3. Base pay: the top of the range for the user's region reaches `base_floor`. Say when the range starts below it, and when it is "total cash"
+   rather than base. When a region has several tiers, use the one that covers the user's home. If pay is not stated, ask the user.
 4. Required years and core skills are met. A nice-to-have gap is fine; a required gap is not.
 5. It passes the freshness rule.
 6. `python3 -I scripts/track.py check COMPANY` says `clear`. If it shows similar names, ask the user whether it is the same company. One role per company unless the user asks for more.
@@ -69,6 +78,7 @@ Read the whole form first. If it has a stop item, do not start it.
 
 Essays use only facts from the resume and `profile.md`, within its guardrails: specific, first person, true. Invent no experience, feeling, number
 or quote. Disclose AI preparation truthfully if asked. Never claim the user wrote or did something they did not.
+Check each draft with `python3 -I scripts/check_prep.py --text FILE` (phrases to avoid, the pay floor) before showing it.
 
 Before submitting:
 1. Check each filled field, especially Yes/No, demographic and dropdown values.
@@ -80,6 +90,9 @@ Before submitting:
 ## 4. Log right away
 `python3 -I scripts/track.py add --company X --role Y --status submitted --slugs SLUG --pay P --url U --note "..."`
 Use `--scope role` when only that role was unsuitable. When the user supplies a missing answer, add it to `profile.md` if reusable.
+When the user says they applied somewhere before this log, or were turned down there, run `python3 -I scripts/track.py prior COMPANY` so scans skip it.
+When the user corrects a fact about themselves, fix `profile.md` first (add a line to "Phrases to avoid" if wording was the problem), then every
+guide or draft that used it.
 
 ## 5. Report
 - Submitted this run and in total, with company, role, pay and posted date. Flag pay caveats, stale posts, on-call and travel.

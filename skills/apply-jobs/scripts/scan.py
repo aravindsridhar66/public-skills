@@ -82,7 +82,7 @@ def fetch(kind, slug):
     url = API[kind] % urllib.parse.quote(urllib.parse.unquote(slug), safe="")
     request = urllib.request.Request(url, headers={"User-Agent": "apply-jobs-scan"})
     problem = None
-    for _ in range(2):
+    for attempt in range(3):
         wait = 2
         try:
             with LOCKS[kind]:
@@ -100,10 +100,15 @@ def fetch(kind, slug):
             problem = f"HTTP {e.code}"
             if e.code == 404:
                 break
+            if attempt == 2:
+                break
+            # "too many requests": back off longer each time, or as long as the service asks (capped)
             retry = e.headers.get("Retry-After") or ""
-            wait = min(20, int(retry)) if retry.isdigit() else 5
+            wait = min(30, int(retry)) if retry.isdigit() else 5 * 2 ** attempt
         except Exception as e:
             problem = type(e).__name__
+            if attempt == 2:
+                break
         time.sleep(wait)
     ERRORS.append(f"{kind}/{slug}: {problem}")
     return None
@@ -197,33 +202,37 @@ def jobs(kind, slug, raw):
             yield build
 
 
-def judge(j, c, now, include_old):
-    """Scored match, or None."""
+def judge(j, c, now, include_old, why=None):
+    """Scored match, or None. `why`, a dict, counts the reason each role was dropped."""
+    def drop(reason):
+        if why is not None:
+            why[reason] = why.get(reason, 0) + 1
+
     def hit(key, value):
         return bool(c.get(key)) and bool(re.search(c[key], value, re.I))
 
     hours = (now - j["posted"]).total_seconds() / 3600
     fresh = hours <= c["fresh_hours"]
     if not fresh and not include_old:
-        return None
+        return drop("older than fresh_hours")
     if not re.search(c["title_include"], j["title"], re.I) or hit("title_exclude", j["title"]):
-        return None
+        return drop("title")
     if hit("location_exclude", j["location"]) and not hit("location_ok", j["location"]):
-        return None
+        return drop("location")
     if c.get("location_must_match") and not hit("location_ok", j["location"]):
-        return None
+        return drop("location")
     hybrid = bool(re.search(r"hybrid (role|position|work)|days (a|per) week (in|at)|in-office requirement", j["text"], re.I))
     if c.get("remote_only"):
         # a footer about other teams can say "hybrid work", so it only rules out roles whose remote status came from prose
         if not j["remote"] or (hybrid and j["remote"] == "text"):
-            return None
+            return drop("not remote")
     if c.get("full_time_only") and j["full_time"] is False:
-        return None
+        return drop("not full-time")
     pay = j["pay"] or pay_range(j["pay_text"], c.get("pay_region_hint"), c.get("pay_region_first"))
     if pay is None and not c.get("allow_unknown_pay"):
-        return None
+        return drop("pay not stated")
     if pay and pay[1] < c["base_floor"]:
-        return None
+        return drop("pay below floor")
     flags = [name for name, pattern in (c.get("flags") or {}).items() if re.search(pattern, j["text"], re.I)]
     if pay is None:
         flags.append("PAY NOT STATED: check by hand")
@@ -286,7 +295,10 @@ def main():
             else:
                 roles.add((norm(name), norm(e.get("role"))))
 
-    todo = [(k, s) for k in API for s in boards.get(k, []) if norm(s) not in blocked]
+    # board names are case-insensitive: "Acme" and "acme" are one board, read once
+    todo = list(dict.fromkeys((k, s) for k in API for s in boards.get(k, []) if isinstance(s, str) and norm(s) not in blocked
+                              for s in [s.lower()]))
+    why = {}
     now, out, total, unreadable, reached = dt.datetime.now(dt.timezone.utc), [], 0, 0, 0
     # one pool per service, so a slow one does not hold up the rest
     pools = {k: ThreadPoolExecutor(PER_HOST[k]) for k in API}
@@ -307,10 +319,12 @@ def main():
                     unreadable += 1
                     continue
                 if j["url"] in urls or (norm(slug), norm(j["title"])) in roles:
+                    why["already in your log"] = why.get("already in your log", 0) + 1
                     continue
                 if o.since and j["posted"].astimezone().date() < o.since:
+                    why["older than --since"] = why.get("older than --since", 0) + 1
                     continue
-                m = judge(j, c, now, bool(o.since))
+                m = judge(j, c, now, bool(o.since), why)
                 if m:
                     if base(slug) in variants:
                         m["flags"].append(f"SIMILAR NAME to {variants[base(slug)]} in your log: may be a duplicate")
@@ -319,11 +333,14 @@ def main():
         for pool in pools.values():
             pool.shutdown(wait=False, cancel_futures=True)
     out.sort(key=lambda r: -r["score"])
-    shown, per = [], {}
-    for r in out:       # two roles per company at most
-        if per.get(r["company"], 0) < 2:
-            per[r["company"]] = per.get(r["company"], 0) + 1
-            shown.append(r)
+    shown, per, seen = [], {}, set()
+    for r in out:       # each posting once, and two roles per company at most
+        key = norm(r["company"])
+        if r["url"] in seen or (key, norm(r["title"])) in seen or per.get(key, 0) >= 2:
+            continue
+        seen |= {r["url"], (key, norm(r["title"]))}
+        per[key] = per.get(key, 0) + 1
+        shown.append(r)
     shown = shown[:o.limit]
     if o.json:
         print(json.dumps(shown, indent=1))
@@ -335,8 +352,15 @@ def main():
                 print("     FLAGS: " + "; ".join(r["flags"]))
     print(f"{len(shown)} shown of {len(out)} matches; reached {reached}/{len(todo)} boards, {total} postings; "
           f"{unreadable} unreadable, {len(ERRORS)} errors", file=sys.stderr)
+    if why:
+        print("dropped: " + ", ".join(f"{n} {r}" for r, n in sorted(why.items(), key=lambda x: -x[1])), file=sys.stderr)
     if ERRORS:
         print("errors: " + "; ".join(ERRORS[:8]), file=sys.stderr)
+    # kept for `track.py trend`, which explains a slow week from it
+    fd = os.open(root / "last_scan.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(dict(time=started.isoformat(), since=o.since.isoformat() if o.since else None, boards=len(todo), reached=reached,
+                       postings=total, matches=len(out), shown=len(shown), dropped=why, errors=len(ERRORS)), f)
     if todo and not reached:
         raise SystemExit("INCOMPLETE: no board could be reached. This is not the same as no matches; check network access.")
 

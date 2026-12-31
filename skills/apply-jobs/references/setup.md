@@ -3,7 +3,7 @@
 1. Needs Python 3.9+ and no packages.
 2. Optional: set `JOB_SEARCH_DIR` to an absolute private folder outside any repo. The default is `~/.job-search`.
 3. Run `python3 -I scripts/init.py`. It creates the files and never overwrites one.
-4. Fill in `profile.md`. Blank answers make the agent stop and ask.
+4. Fill in `profile.md`. Blank answers make the agent stop and ask. Add your true stories and any "Phrases to avoid": guides and essays are checked against them.
 5. Edit `criteria.json`:
    - `title_include`, `title_exclude`, `location_ok`, `location_exclude`: regular expressions.
    - `location_must_match`: true to require `location_ok`.
@@ -14,7 +14,8 @@
    - `fresh_hours`, `max_applicants`, `reposts_count_as_fresh`: the freshness rule.
    - `max_per_run`: how many applications to prepare in one run. You approve each one; there is no automatic mode.
 6. Edit `boards.json`: the name in a company's board URL, such as `jobs.lever.co/NAME`, under `greenhouse`, `ashby`, `lever` or `gem`.
-7. Test with `python3 -I scripts/scan.py`.
+7. Log companies you already applied to, so scans skip them: `python3 -I scripts/track.py prior "Acme" "Globex"`.
+8. Test with `python3 -I scripts/scan.py`, then vet a result: `python3 -I scripts/vet.py "JOB_URL"`.
 
 Your agent's model provider sees whatever the agent reads, including `profile.md`. Leave out anything you would not send it.
 Never put passwords, date of birth, government IDs, or bank or card numbers in it.

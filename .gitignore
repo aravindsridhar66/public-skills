@@ -14,3 +14,4 @@ state.json
 .job-search/
 *.pdf
 *.docx
+last_scan.json
