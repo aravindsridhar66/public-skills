@@ -24,6 +24,7 @@ Layouts change; trust the page over these notes. Skip to the next role after 2-3
 - The form is at the bottom of the job page.
 
 ## Any form
+- Read every Yes/No question in full: some bundle several skills into one answer (see "Bundled questions" in SKILL.md).
 - Resume parsing can overwrite fields: upload first, then fill and recheck.
 - A required demographic with no saved answer: choose the decline option. If there is none, stop.
 - Some submit buttons also accept terms. Show them to the user before asking for approval; arbitration and AI-use terms are stop items.

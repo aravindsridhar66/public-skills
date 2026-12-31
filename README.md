@@ -25,6 +25,7 @@ ln -s "$PWD/skills/apply-jobs" ~/.agents/skills/apply-jobs    # Codex and others
 ```
 For anything else (GPT, Qwen, local models), open this folder: `AGENTS.md` points to the skill.
 Fill in your own role, pay, location and answers using [the setup guide](skills/apply-jobs/references/setup.md).
+Then check it: `python3 -I skills/apply-jobs/scripts/doctor.py --network` lists anything to fix and changes nothing.
 
 ### Use
 Ask for "new postings", "apply to jobs" or "application status", or paste an employer's job link. Without an agent:

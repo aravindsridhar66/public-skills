@@ -88,8 +88,9 @@ def add(p, o, log):
     if o.status == "pending":
         for e in related:
             blocks = e.get("scope", "company") == "company" or e is same
-            # finishing a stuck application is the one allowed follow-up
-            if blocks and not (e is same and e["status"] == "needs_user"):
+            # the allowed follow-ups, both for this same role: finishing a stuck application, or one
+            # the user now approves after it was skipped (pending always carries --approved)
+            if blocks and not (e is same and e["status"] in ("needs_user", "skipped")):
                 show(e)
                 p.error("already logged; settle that entry before submitting")
         for e in similar(log, [o.company, *slugs]):
@@ -109,6 +110,8 @@ def add(p, o, log):
     if same:
         if same["status"] == o.status and not o.date:   # a later note keeps the original date
             entry["date"] = same.get("date", entry["date"])
+        if same["status"] == "skipped" and o.status == "pending":   # keep why it was skipped
+            entry["note"] = "; ".join(x for x in [entry.get("note", ""), "reopened after skip: " + same.get("note", "no note")] if x)
         same.update(entry)
         entry = same
     else:

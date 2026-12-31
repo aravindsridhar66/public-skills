@@ -16,7 +16,8 @@
   "travel mentioned": "\\b(offsite|onsite|travel)",
   "AI-tool restriction: read it": "not (use|using) AI|use of AI tools",
   "arbitration mentioned": "arbitrat",
-  "security clearance": "clearance required|active clearance"
+  "security clearance": "clearance required|active clearance",
+  "labor-certification ad: rarely an open hire": "Any interested applicant may click|or foreign equivalent|#LI-DNI"
  },
  "fresh_hours": 72,
  "max_applicants": 100,

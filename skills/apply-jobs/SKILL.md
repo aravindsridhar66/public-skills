@@ -7,7 +7,7 @@ description: Find jobs that match the user's saved criteria, vet the postings, p
 
 Private data lives in `JOB_SEARCH_DIR` (an absolute path; default `~/.job-search`), outside any repo. Never commit, publish or paste it:
 `profile.md` (answers, fact guardrails), `criteria.json` (filters), `boards.json` (companies to scan), `applications.json` (log).
-If it does not exist, follow `references/setup.md` with the user.
+If it does not exist, follow `references/setup.md` with the user. If a script fails on the data files, run `python3 -I scripts/doctor.py` and fix what it lists.
 
 Run scripts with this file's folder as the working directory, or give their full paths. Quote every URL argument: shells treat `?` and `&` as special.
 Read `profile.md` and `criteria.json` first, every run. Read `references/forms.md` and `references/browser.md` before opening a form.
@@ -76,6 +76,9 @@ Read the whole form first. If it has a stop item, do not start it.
 - Arbitration, AI-use, non-compete or similar agreements, typed signatures, and statements certifying that answers are true. The user does these.
 - A required question not answered in `profile.md` or the resume, including ties between the user's employer and the company. Never guess.
 
+**Bundled questions:** a single Yes/No that lists several skills ("experience with React, Vue.js and GraphQL?") is answered for all of them. If the
+user lacks any part, say which part when showing the answers, and let the user choose the answer.
+
 Essays use only facts from the resume and `profile.md`, within its guardrails: specific, first person, true. Invent no experience, feeling, number
 or quote. Disclose AI preparation truthfully if asked. Never claim the user wrote or did something they did not.
 Check each draft with `python3 -I scripts/check_prep.py --text FILE` (phrases to avoid, the pay floor) before showing it.
@@ -89,7 +92,7 @@ Before submitting:
 
 ## 4. Log right away
 `python3 -I scripts/track.py add --company X --role Y --status submitted --slugs SLUG --pay P --url U --note "..."`
-Use `--scope role` when only that role was unsuitable. When the user supplies a missing answer, add it to `profile.md` if reusable.
+Use `--scope role` when only that role was unsuitable. If the user later approves a role that was logged `skipped`, the `pending --approved` reservation reopens it and keeps the skip reason in the note. When the user supplies a missing answer, add it to `profile.md` if reusable.
 When the user says they applied somewhere before this log, or were turned down there, run `python3 -I scripts/track.py prior COMPANY` so scans skip it.
 When the user corrects a fact about themselves, fix `profile.md` first (add a line to "Phrases to avoid" if wording was the problem), then every
 guide or draft that used it.

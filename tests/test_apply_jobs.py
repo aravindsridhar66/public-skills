@@ -21,6 +21,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(SKILL / "scripts"))
 import build_prep
 import check_prep
+import doctor
 import scan
 import vet
 
@@ -77,6 +78,17 @@ class Data(unittest.TestCase):
         self.assertEqual(self.add("Dev", "pending", company="Beta").returncode, 0)
         self.add("QA", "skipped", "--scope", "role", company="Gamma")
         self.assertEqual(self.add("Dev", "pending", company="Gamma").returncode, 0)
+
+    def test_an_approved_role_can_reopen_its_own_skip(self):
+        run("init.py", data=self.dir)
+        self.add("Dev", "skipped", "--note", "pay not stated", company="Delta")
+        self.assertEqual(self.add("Dev", "pending", company="Delta").returncode, 0)
+        (entry,) = json.loads((self.dir / "applications.json").read_text())
+        self.assertEqual(entry["status"], "pending")
+        self.assertIn("reopened after skip: pay not stated", entry["note"])
+        # only that role: a company-wide skip still blocks the company's other roles
+        self.add("Ops", "skipped", company="Echo")
+        self.assertNotEqual(self.add("Dev", "pending", company="Echo").returncode, 0)
 
     def test_similar_names(self):
         run("init.py", data=self.dir)
@@ -173,6 +185,11 @@ class Scan(unittest.TestCase):
         for bad in (dict(title="Engineering Manager"), dict(location="Canada"), dict(remote=False), dict(remote=None), dict(full_time=False),
                     dict(pay_text="$60,000 - $80,000"), dict(text="hybrid role", remote="text")):
             self.assertIsNone(self.judge(**bad), bad)
+
+    def test_labor_certification_ads_are_flagged(self):
+        m = self.judge(text="Full-time. Any interested applicant may click on the APPLY NOW button. Req 1.")
+        self.assertTrue(any(f.startswith("labor-certification") for f in m["flags"]))
+        self.assertFalse(any(f.startswith("labor-certification") for f in self.judge()["flags"]))
 
     def test_old_roles_are_hidden_or_flagged(self):
         old = self.now - dt.timedelta(days=9)
@@ -484,6 +501,153 @@ class Prep(unittest.TestCase):
         self.assertIn("default-src 'none'", page)
         for bad in ("<script", "<img", "<iframe", "TOPSECRET", "javascript:", "file:"):
             self.assertNotIn(bad, page)
+
+
+def fresh_setup(root):
+    """A brand-new user's folder, as init.py makes it."""
+    data = Path(root).resolve() / "data"
+    assert run("init.py", data=data).returncode == 0
+    return data
+
+
+def doctor_run(data, *args):
+    return run("doctor.py", *args, data=data)
+
+
+class Doctor(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = fresh_setup(self.tmp.name)
+
+    def edit(self, name, **changes):
+        path = self.data / name
+        value = json.loads(path.read_text())
+        value.update(changes)
+        path.write_text(json.dumps(value))
+
+    def test_a_fresh_setup_is_ready_but_lists_blank_answers(self):
+        r = doctor_run(self.data)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("ready to scan", r.stdout)
+        self.assertIn("WARN profile.md", r.stdout)
+        self.assertNotIn("FIX", r.stdout)
+
+    def test_broken_criteria_need_a_fix(self):
+        self.edit("criteria.json", title_include="engineer(", base_floor="lots", remote_only="yes", flags={"bad": "["})
+        r = doctor_run(self.data)
+        self.assertEqual(r.returncode, 1)
+        for key in ("title_include", "base_floor", "remote_only", "flag 'bad'"):
+            self.assertIn(f"FIX  criteria.json {key}", r.stdout)
+
+    def test_floor_in_dollars_is_a_warning(self):
+        self.edit("criteria.json", base_floor=150000)
+        self.assertIn("looks like dollars", doctor_run(self.data).stdout)
+
+    def test_boards_need_real_names(self):
+        (self.data / "boards.json").write_text('{"ashby": ["acme", "https://jobs.ashbyhq.com/acme"], "workday": ["x"]}')
+        r = doctor_run(self.data)
+        self.assertIn("FIX  boards.json ashby", r.stdout)
+        self.assertIn("WARN boards.json workday", r.stdout)
+        (self.data / "boards.json").write_text('{"ashby": []}')
+        self.assertIn("FIX  boards.json: no boards", doctor_run(self.data).stdout)
+
+    def test_resume_path_is_checked(self):
+        profile = self.data / "profile.md"
+        text = profile.read_text()
+        profile.write_text(text.replace("**Resume file (absolute path):**", "**Resume file (absolute path):** /nowhere/resume.pdf"))
+        self.assertIn("FIX  profile.md resume", doctor_run(self.data).stdout)
+        resume = Path(self.tmp.name).resolve() / "resume.pdf"
+        resume.write_bytes(b"%PDF-1.4")
+        profile.write_text(text.replace("**Resume file (absolute path):**", f"**Resume file (absolute path):** {resume}"))
+        self.assertIn("OK   profile.md resume", doctor_run(self.data).stdout)
+
+    def test_missing_folder_and_repo_folder_need_a_fix(self):
+        r = doctor_run(Path(self.tmp.name).resolve() / "nothing")
+        self.assertIn("run scripts/init.py", r.stdout)
+        repo = Path(self.tmp.name).resolve() / "repo"
+        (repo / ".git").mkdir(parents=True)
+        self.assertIn("inside a git repository", doctor_run(repo / "data").stdout)
+
+    @unittest.skipIf(os.name == "nt", "POSIX permissions")
+    def test_readable_data_is_a_warning(self):
+        (self.data / "profile.md").chmod(0o644)
+        self.assertIn("readable by other users", doctor_run(self.data).stdout)
+
+    def test_network_check_reads_one_feed_per_service_and_skips_closed_boards(self):
+        say = doctor.Report()
+        replies = {"gone": None, "acme": {"jobs": []}}
+
+        def fake(kind, name):
+            if replies[name] is None:
+                scan.ERRORS.append(f"{kind}/{name}: HTTP 404")
+            return replies[name]
+        with mock.patch.object(scan, "fetch", fake), mock.patch.object(scan, "ERRORS", []):
+            doctor.check_network({"ashby": ["gone", "acme"]}, say)
+        self.assertEqual(say.fixes, 0)
+        self.assertIn("OK   network ashby: read the public feed for 'acme'", say.lines)
+        self.assertTrue(any("not found (closed or misspelled): gone" in line for line in say.lines))
+        say = doctor.Report()
+        with mock.patch.object(scan, "fetch", lambda kind, name: scan.ERRORS.append(f"{kind}/{name}: URLError")), \
+                mock.patch.object(scan, "ERRORS", []):
+            doctor.check_network({"lever": ["acme"]}, say)
+        self.assertEqual(say.fixes, 1)
+
+
+class NewUser(unittest.TestCase):
+    """The whole path a new user takes, offline: setup, check, scan, vet, approve, log, scan again."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = fresh_setup(self.tmp.name)
+        now = dt.datetime.now(dt.timezone.utc)
+        self.feeds = {
+            ("ashby", "acme"): {"jobs": [{"id": "a1", "title": "Senior Software Engineer", "publishedAt": (now - dt.timedelta(hours=3)).isoformat(),
+                                          "jobUrl": "https://jobs.ashbyhq.com/acme/a1", "workplaceType": "Remote", "employmentType": "FullTime",
+                                          "location": "United States", "descriptionPlain": "Full-time. Medical and 401(k). 5+ years of Python.",
+                                          "compensation": {"compensationTierSummary": "$140K – $180K"}}]},
+            ("greenhouse", "globex"): {"jobs": [{"id": 7, "title": "Software Engineer", "first_published": (now - dt.timedelta(hours=5)).isoformat(),
+                                                 "absolute_url": "https://job-boards.greenhouse.io/globex/jobs/7", "location": {"name": "Remote - US"},
+                                                 "content": "Full-time. Benefits. Pay: $60,000 - $80,000."}]},
+        }
+        (self.data / "boards.json").write_text('{"ashby": ["acme"], "greenhouse": ["globex"]}')
+
+    def scan(self):
+        with mock.patch.object(scan, "fetch", lambda kind, name: self.feeds.get((kind, name))), mock.patch.object(scan, "ERRORS", []), \
+                mock.patch.dict(os.environ, {"JOB_SEARCH_DIR": str(self.data)}), \
+                mock.patch.object(sys, "argv", ["scan.py", "--json", "--again"]), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            scan.main()
+        return json.loads(out.getvalue()), err.getvalue()
+
+    def test_first_week(self):
+        self.assertEqual(doctor_run(self.data).returncode, 0)
+
+        found, summary = self.scan()
+        self.assertEqual([(r["company"], r["title"]) for r in found], [("acme", "Senior Software Engineer")])
+        self.assertIn("pay below floor", summary)          # globex pays under the example floor
+
+        with mock.patch.object(vet, "get", lambda url: self.feeds[("ashby", "acme")]):
+            posting, questions = vet.load(*vet.parse("https://jobs.ashbyhq.com/acme/a1/application"))
+        c = json.loads((self.data / "criteria.json").read_text())
+        verdicts = {rule: v for rule, v, _ in vet.assess(posting, c)}
+        self.assertEqual(verdicts["pay"], "PASS")
+        self.assertEqual(verdicts["remote"], "PASS")
+        self.assertIsNone(questions)                       # Ashby's feed has no form questions: read the form
+
+        add = ("add", "--company", "acme", "--role", "Senior Software Engineer", "--slugs", "acme",
+               "--url", "https://jobs.ashbyhq.com/acme/a1")
+        self.assertIn("--approved", run("track.py", *add, "--status", "pending", data=self.data).stderr)
+        self.assertEqual(run("track.py", *add, "--status", "pending", "--approved", data=self.data).returncode, 0)
+        self.assertEqual(run("track.py", *add, "--status", "submitted", data=self.data).returncode, 0)
+        self.assertNotEqual(run("track.py", *add, "--status", "pending", "--approved", data=self.data).returncode, 0)
+        self.assertEqual(json.loads(run("track.py", "summary", data=self.data).stdout)["submitted"], 1)
+
+        found, summary = self.scan()
+        self.assertEqual(found, [])
+        self.assertIn("reached 1/1 boards", summary)     # the applied company's board is no longer read at all
+        self.assertIn("1 submitted", run("track.py", "trend", "--days", "3", data=self.data).stdout)
 
 
 class Repo(unittest.TestCase):

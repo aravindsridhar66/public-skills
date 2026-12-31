@@ -15,7 +15,8 @@
    - `max_per_run`: how many applications to prepare in one run. You approve each one; there is no automatic mode.
 6. Edit `boards.json`: the name in a company's board URL, such as `jobs.lever.co/NAME`, under `greenhouse`, `ashby`, `lever` or `gem`.
 7. Log companies you already applied to, so scans skip them: `python3 -I scripts/track.py prior "Acme" "Globex"`.
-8. Test with `python3 -I scripts/scan.py`, then vet a result: `python3 -I scripts/vet.py "JOB_URL"`.
+8. Check the setup: `python3 -I scripts/doctor.py --network`. It changes nothing; fix every FIX line, and read each WARN.
+9. Test with `python3 -I scripts/scan.py`, then vet a result: `python3 -I scripts/vet.py "JOB_URL"`.
 
 Your agent's model provider sees whatever the agent reads, including `profile.md`. Leave out anything you would not send it.
 Never put passwords, date of birth, government IDs, or bank or card numbers in it.
