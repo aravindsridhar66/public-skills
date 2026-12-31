@@ -81,7 +81,10 @@ user lacks any part, say which part when showing the answers, and let the user c
 
 Essays use only facts from the resume and `profile.md`, within its guardrails: specific, first person, true. Invent no experience, feeling, number
 or quote. Disclose AI preparation truthfully if asked. Never claim the user wrote or did something they did not.
-Check each draft with `python3 -I scripts/check_prep.py --text FILE` (phrases to avoid, the pay floor) before showing it.
+Cover letters: write one when the form requires it or offers an optional cover letter field. Keep it to 150-200 words, under the same rules
+as essays, aimed at what the posting asks for. Save it as `cover-letters/COMPANY-ROLE.txt` inside `JOB_SEARCH_DIR` (never in a repo), attach that
+file, and name it in the log note.
+Check each draft, essays and cover letters alike, with `python3 -I scripts/check_prep.py --text FILE` (phrases to avoid, the pay floor) before showing it.
 
 Before submitting:
 1. Check each filled field, especially Yes/No, demographic and dropdown values.

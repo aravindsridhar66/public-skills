@@ -14,6 +14,7 @@ Layouts change; trust the page over these notes. Skip to the next role after 2-3
 
 ## Ashby
 - Add `/application` to the job URL. Use the "Resume" input, not "Autofill".
+- The "Cover Letter" file input follows Resume and is usually optional. Attach the saved letter there.
 - Yes/No answers are buttons in pairs; match each pair to its question. A click can silently miss: check it.
 - Success: a green "successfully submitted" box.
 
